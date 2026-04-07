@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Track Patient — Emergency Patient Tracking</title>
+  <link rel="stylesheet" href="/css/style.css" />
+  <style>
+    body          { display:flex; flex-direction:column; align-items:center; min-height:100vh; }
+    .track-wrap   { width:100%; max-width:680px; padding:40px 24px; }
+    .track-hero   { text-align:center; margin-bottom:40px; }
+    .track-hero .icon { font-size:52px; display:block; margin-bottom:16px; }
+    .track-hero h1 { font-size:28px; margin-bottom:8px; }
+    .search-box   { display:flex; gap:10px; margin-bottom:32px; }
+    .search-box input { flex:1; }
+    .patient-card { background:var(--bg2); border:1px solid var(--border); border-radius:var(--radius-lg); padding:28px; margin-bottom:20px; }
+    .info-grid    { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:20px; }
+    .info-item    { background:var(--bg3); border-radius:var(--radius); padding:12px; }
+    .info-label   { font-size:11px; font-weight:700; color:var(--text-dim); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:4px; }
+    .info-value   { font-size:15px; font-weight:600; }
+    #map          { height:280px; border-radius:var(--radius); margin-top:16px; border:1px solid var(--border); }
+    .hospital-box { background:var(--blue-dim); border:1px solid rgba(76,201,240,0.3); border-radius:var(--radius); padding:16px; margin-top:16px; }
+    .hospital-box h4 { color:var(--blue); margin-bottom:8px; font-size:14px; }
+    .timeline     { margin-top:16px; }
+    .timeline-item { display:flex; gap:12px; padding:8px 0; border-bottom:1px solid var(--border); font-size:13px; }
+    .timeline-dot  { width:8px; height:8px; border-radius:50%; background:var(--accent); flex-shrink:0; margin-top:5px; }
+    .timeline-coord { font-family:var(--font-mono); color:var(--text-muted); }
+  </style>
+</head>
+<body>
+  <nav class="navbar" style="width:100%;">
+    <div class="navbar-brand"><div class="pulse-dot"></div> Emergency Tracking</div>
+    <div class="navbar-nav">
+      <a class="nav-link" href="/">Staff Login</a>
+    </div>
+  </nav>
+
+  <div class="track-wrap">
+    <div class="track-hero">
+      <span class="icon">🏥</span>
+      <h1>Track Your Patient</h1>
+      <p class="text-muted">Enter the tracking code given by ambulance staff to see live status</p>
+    </div>
+
+    <div class="search-box">
+      <input type="text" id="track-code" class="form-control" placeholder="Enter tracking code e.g. PT-3X9KQ"
+             style="text-transform:uppercase; font-family:var(--font-mono); font-size:16px; letter-spacing:0.08em;" />
+      <button class="btn btn-primary" onclick="trackPatient()">Track →</button>
+    </div>
+
+    <div id="alert-container"></div>
+
+    <!-- Patient result -->
+    <div id="patient-result" class="hidden">
+      <div class="patient-card">
+        <div class="flex items-center justify-between mb-6" style="margin-bottom:20px;">
+          <div>
+            <h2 id="res-name" style="font-size:24px; margin-bottom:4px;"></h2>
+            <div class="flex gap-2" id="res-badges"></div>
+          </div>
+          <div style="text-align:right;">
+            <div class="text-muted text-sm">Tracking Code</div>
+            <div id="res-code" style="font-family:var(--font-mono); font-size:18px; color:var(--accent);"></div>
+          </div>
+        </div>
+
+        <div class="info-grid">
+          <div class="info-item">
+            <div class="info-label">Age</div>
+            <div class="info-value" id="res-age">—</div>
+          </div>
+          <div class="info-item">
+            <div class="info-label">Gender</div>
+            <div class="info-value" id="res-gender">—</div>
+          </div>
+          <div class="info-item">
+            <div class="info-label">Condition</div>
+            <div class="info-value" id="res-condition" style="font-size:13px;"></div>
+          </div>
+          <div class="info-item">
+            <div class="info-label">Ambulance</div>
+            <div class="info-value" id="res-ambulance">—</div>
+          </div>
+        </div>
+
+        <!-- Hospital info -->
+        <div class="hospital-box" id="res-hospital-box" style="display:none;">
+          <h4>🏥 Assigned Hospital</h4>
+          <strong id="res-hospital-name"></strong>
+          <div class="text-sm text-muted" id="res-hospital-addr"></div>
+          <div class="text-sm" style="margin-top:6px;" id="res-hospital-phone"></div>
+          <div class="text-sm" style="margin-top:4px;" id="res-doctor"></div>
+        </div>
+
+        <!-- Live Map -->
+        <div id="map"></div>
+
+        <!-- GPS History -->
+        <div class="timeline" id="tracking-history"></div>
+      </div>
+
+      <p class="text-center text-muted text-sm">Page auto-refreshes every 15 seconds</p>
+    </div>
+  </div>
+
+  <script src="/js/api.js"></script>
+  <script>
+    let map, marker, trackCode = '', refreshTimer = null;
+
+    // Auto-fill from URL ?code=PT-XXXXX
+    const urlCode = new URLSearchParams(window.location.search).get('code');
+    if (urlCode) {
+      document.getElementById('track-code').value = urlCode.toUpperCase();
+      window.addEventListener('load', () => trackPatient());
+    }
+
+    document.getElementById('track-code').addEventListener('keypress', e => {
+      if (e.key === 'Enter') trackPatient();
+    });
+
+    function initMap(lat, lng) {
+      const pos = { lat: parseFloat(lat), lng: parseFloat(lng) };
+      if (!map) {
+        map = new google.maps.Map(document.getElementById('map'), {
+          center: pos, zoom: 15,
+          styles: [
+            { elementType: 'geometry', stylers: [{ color: '#1d2033' }] },
+            { elementType: 'labels.text.fill', stylers: [{ color: '#8a94b5' }] },
+            { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#2d3452' }] },
+            { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#0f1523' }] },
+            { featureType: 'poi', stylers: [{ visibility: 'off' }] }
+          ]
+        });
+        marker = new google.maps.Marker({
+          position: pos, map,
+          icon: {
+            url: 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(
+              '<svg xmlns="http://www.w3.org/2000/svg" width="44" height="44" viewBox="0 0 44 44"><circle cx="22" cy="22" r="20" fill="#ff3d3d" opacity="0.25"/><circle cx="22" cy="22" r="13" fill="#ff3d3d"/><text x="22" y="27" text-anchor="middle" font-size="14">🚑</text></svg>'
+            ),
+            scaledSize: new google.maps.Size(44, 44),
+            anchor: new google.maps.Point(22, 22)
+          },
+          title: 'Ambulance Location'
+        });
+      } else {
+        marker.setPosition(pos);
+        map.panTo(pos);
+      }
+    }
+
+    async function trackPatient() {
+      const code = document.getElementById('track-code').value.trim().toUpperCase();
+      if (!code) { showAlert('alert-container', 'Please enter a tracking code', 'error'); return; }
+
+      trackCode = code;
+      const data = await apiTrackPatient(code);
+
+      if (!data || !data.success) {
+        showAlert('alert-container', 'Tracking code not found. Please check and try again.', 'error');
+        document.getElementById('patient-result').classList.add('hidden');
+        return;
+      }
+
+      renderPatient(data.patient, data.tracking, code);
+
+      // Start auto-refresh
+      if (refreshTimer) clearInterval(refreshTimer);
+      refreshTimer = setInterval(async () => {
+        const fresh = await apiTrackPatient(trackCode);
+        if (fresh && fresh.success) renderPatient(fresh.patient, fresh.tracking, trackCode);
+      }, 15000);
+    }
+
+    function renderPatient(p, tracking, code) {
+      document.getElementById('patient-result').classList.remove('hidden');
+      document.getElementById('alert-container').innerHTML = '';
+
+      document.getElementById('res-name').textContent = p.name;
+      document.getElementById('res-code').textContent = code;
+      document.getElementById('res-age').textContent  = p.age ? p.age + ' years' : '—';
+      document.getElementById('res-gender').textContent = p.gender || '—';
+      document.getElementById('res-condition').textContent = p.condition_desc || '—';
+      document.getElementById('res-ambulance').textContent  = p.vehicle_no
+        ? `${p.vehicle_no} · ${p.driver_name}` : '—';
+
+      document.getElementById('res-badges').innerHTML =
+        priorityBadge(p.priority) + ' ' + statusBadge(p.status);
+
+      // Hospital info
+      if (p.hospital_name) {
+        document.getElementById('res-hospital-box').style.display = 'block';
+        document.getElementById('res-hospital-name').textContent = p.hospital_name;
+        document.getElementById('res-hospital-addr').textContent = p.hospital_address || '';
+        document.getElementById('res-hospital-phone').textContent = p.hospital_phone ? '📞 ' + p.hospital_phone : '';
+        document.getElementById('res-doctor').textContent = p.doctor_name
+          ? `👨‍⚕️ Dr. ${p.doctor_name} — ${p.specialization || ''}` : '';
+      }
+
+      // GPS map
+      if (p.current_lat && p.current_lng) {
+        initMap(p.current_lat, p.current_lng);
+      }
+
+      // Tracking history
+      if (tracking && tracking.length > 0) {
+        document.getElementById('tracking-history').innerHTML =
+          '<div style="font-size:13px; font-weight:700; color:var(--text-muted); margin-bottom:8px; text-transform:uppercase; letter-spacing:0.05em;">GPS History</div>' +
+          tracking.map(t => `
+            <div class="timeline-item">
+              <div class="timeline-dot"></div>
+              <div>
+                <div class="timeline-coord">${parseFloat(t.latitude).toFixed(5)}, ${parseFloat(t.longitude).toFixed(5)}</div>
+                <div style="color:var(--text-dim); font-size:12px;">${formatDate(t.recorded_at)}</div>
+              </div>
+            </div>
+          `).join('');
+      }
+    }
+
+    // Load Google Maps
+    const s   = document.createElement('script');
+    s.src     = 'https://maps.googleapis.com/maps/api/js?key=YOUR_GOOGLE_MAPS_API_KEY&callback=Function.prototype';
+    s.async   = true;
+    document.head.appendChild(s);
+  </script>
+</body>
+</html>

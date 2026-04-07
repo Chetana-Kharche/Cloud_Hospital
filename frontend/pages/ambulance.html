@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ambulance Staff — Emergency Patient Tracking</title>
+  <link rel="stylesheet" href="/css/style.css" />
+  <style>
+    .tab-bar     { display:flex; gap:8px; margin-bottom:24px; border-bottom:1px solid var(--border); padding-bottom:0; }
+    .tab         { padding:10px 20px; cursor:pointer; font-weight:600; font-size:14px; color:var(--text-muted); border-bottom:2px solid transparent; margin-bottom:-1px; transition:all 0.2s; }
+    .tab.active  { color:var(--accent); border-bottom-color:var(--accent); }
+    .gps-display { background:var(--bg3); border:1px solid var(--border2); border-radius:var(--radius); padding:16px; margin-bottom:16px; font-family:var(--font-mono); }
+    .gps-row     { display:flex; justify-content:space-between; margin-bottom:6px; font-size:13px; }
+    .gps-label   { color:var(--text-muted); }
+    .gps-val     { color:var(--accent); }
+    .patient-mini { background:var(--bg3); border:1px solid var(--border2); border-radius:var(--radius); padding:14px; margin-bottom:10px; }
+  </style>
+</head>
+<body>
+  <nav class="navbar">
+    <div class="navbar-brand"><div class="pulse-dot"></div> Emergency Tracking</div>
+    <div class="navbar-nav">
+      <span style="color:var(--text-muted); font-size:14px; margin-right:8px;" id="user-name"></span>
+      <button class="btn btn-outline btn-sm" onclick="apiLogout()">Logout</button>
+    </div>
+  </nav>
+
+  <div style="padding:28px 32px; max-width:760px; margin:0 auto;">
+    <h1 style="font-size:26px; margin-bottom:4px;">Ambulance Staff Panel</h1>
+    <p class="text-muted text-sm mb-6">Add patients, update GPS location, and upload reports</p>
+
+    <div id="alert-container"></div>
+
+    <!-- TABS -->
+    <div class="tab-bar">
+      <div class="tab active" onclick="switchTab('add')">➕ Add Patient</div>
+      <div class="tab" onclick="switchTab('location')">📍 Update Location</div>
+      <div class="tab" onclick="switchTab('upload')">📎 Upload Report</div>
+      <div class="tab" onclick="switchTab('mypatients')">🏥 My Patients</div>
+    </div>
+
+    <!-- TAB: ADD PATIENT -->
+    <div id="tab-add">
+      <div class="card">
+        <div class="card-header"><span class="card-title">Add New Patient</span></div>
+        <div class="grid-2">
+          <div class="form-group">
+            <label class="form-label">Patient Name *</label>
+            <input type="text" id="p-name" class="form-control" placeholder="Full name" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Age</label>
+            <input type="number" id="p-age" class="form-control" placeholder="e.g. 35" min="0" max="130" />
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="form-group">
+            <label class="form-label">Gender</label>
+            <select id="p-gender" class="form-control">
+              <option value="">Select</option>
+              <option value="male">Male</option>
+              <option value="female">Female</option>
+              <option value="other">Other</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Priority</label>
+            <select id="p-priority" class="form-control">
+              <option value="medium">Medium</option>
+              <option value="critical">🔴 Critical</option>
+              <option value="high">🟠 High</option>
+              <option value="low">🟢 Low</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Condition / Symptoms</label>
+          <textarea id="p-condition" class="form-control" rows="3" placeholder="Describe the patient's condition…"></textarea>
+        </div>
+        <div class="grid-2">
+          <div class="form-group">
+            <label class="form-label">Ambulance ID</label>
+            <input type="number" id="p-ambulance" class="form-control" placeholder="e.g. 1" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Destination Hospital</label>
+            <select id="p-hospital" class="form-control">
+              <option value="">Select hospital</option>
+              <option value="1">City General Hospital</option>
+              <option value="2">Apollo Hospital</option>
+            </select>
+          </div>
+        </div>
+        <button class="btn btn-danger" onclick="addPatient()">🚑 Add Patient</button>
+
+        <!-- Tracking code result -->
+        <div id="tracking-result" class="hidden" style="margin-top:20px; background:var(--green-dim); border:1px solid rgba(6,214,160,0.3); border-radius:var(--radius); padding:16px;">
+          <p style="color:var(--green); font-weight:600; margin-bottom:8px;">✅ Patient added successfully!</p>
+          <p class="text-sm text-muted">Share this tracking code with the patient's relatives:</p>
+          <p id="tracking-code" style="font-family:var(--font-mono); font-size:22px; color:var(--text); letter-spacing:0.1em; margin-top:6px;"></p>
+          <p class="text-sm text-muted" style="margin-top:6px;">They can track at: <span style="color:var(--accent)">/pages/public-track.html</span></p>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB: UPDATE LOCATION -->
+    <div id="tab-location" class="hidden">
+      <div class="card">
+        <div class="card-header"><span class="card-title">Update GPS Location</span></div>
+
+        <div class="gps-display">
+          <div class="gps-row"><span class="gps-label">Latitude</span><span class="gps-val" id="disp-lat">—</span></div>
+          <div class="gps-row"><span class="gps-label">Longitude</span><span class="gps-val" id="disp-lng">—</span></div>
+          <div class="gps-row"><span class="gps-label">Accuracy</span><span class="gps-val" id="disp-acc">—</span></div>
+          <div class="gps-row" style="margin-bottom:0"><span class="gps-label">Last Updated</span><span class="gps-val" id="disp-time">—</span></div>
+        </div>
+
+        <button class="btn btn-outline mb-4" onclick="getDeviceLocation()">📡 Get My Location (GPS)</button>
+
+        <div class="form-group">
+          <label class="form-label">Patient ID *</label>
+          <input type="number" id="loc-patient-id" class="form-control" placeholder="Enter patient ID" />
+        </div>
+        <div class="grid-2">
+          <div class="form-group">
+            <label class="form-label">Latitude</label>
+            <input type="number" id="loc-lat" class="form-control" placeholder="e.g. 18.5204" step="any" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Longitude</label>
+            <input type="number" id="loc-lng" class="form-control" placeholder="e.g. 73.8567" step="any" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Speed (km/h)</label>
+          <input type="number" id="loc-speed" class="form-control" placeholder="Optional" />
+        </div>
+
+        <div class="flex gap-2">
+          <button class="btn btn-primary" onclick="updateLocation()">📍 Update Location</button>
+          <button class="btn btn-outline" id="auto-btn" onclick="toggleAutoUpdate()">▶ Start Auto-Update</button>
+        </div>
+        <p class="text-muted text-sm mt-4">Auto-Update sends GPS every 10 seconds automatically.</p>
+      </div>
+    </div>
+
+    <!-- TAB: UPLOAD REPORT -->
+    <div id="tab-upload" class="hidden">
+      <div class="card">
+        <div class="card-header"><span class="card-title">Upload Patient Report</span></div>
+        <div class="form-group">
+          <label class="form-label">Patient ID *</label>
+          <input type="number" id="rpt-patient-id" class="form-control" placeholder="Enter patient ID" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Report File (PDF / JPG / PNG — max 10 MB)</label>
+          <input type="file" id="rpt-file" class="form-control" accept=".pdf,.jpg,.jpeg,.png" />
+        </div>
+        <button class="btn btn-primary" onclick="uploadReport()">⬆ Upload Report</button>
+      </div>
+    </div>
+
+    <!-- TAB: MY PATIENTS -->
+    <div id="tab-mypatients" class="hidden">
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">Recent Patients</span>
+          <button class="btn btn-outline btn-sm" onclick="loadMyPatients()">↻ Refresh</button>
+        </div>
+        <div id="my-patients-list"><p class="text-muted text-sm">Loading…</p></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/js/api.js"></script>
+  <script>
+    requireAuth();
+    document.getElementById('user-name').textContent = '👤 ' + (getUser()?.name || '');
+
+    let autoInterval = null;
+    let currentTab   = 'add';
+
+    function switchTab(name) {
+      ['add','location','upload','mypatients'].forEach(t => {
+        document.getElementById('tab-' + t).classList.toggle('hidden', t !== name);
+      });
+      document.querySelectorAll('.tab').forEach((el, i) => {
+        el.classList.toggle('active', ['add','location','upload','mypatients'][i] === name);
+      });
+      currentTab = name;
+      if (name === 'mypatients') loadMyPatients();
+    }
+
+    // ── Add Patient ────────────────────────────────────────────
+    async function addPatient() {
+      const name      = document.getElementById('p-name').value.trim();
+      const age       = document.getElementById('p-age').value;
+      const gender    = document.getElementById('p-gender').value;
+      const priority  = document.getElementById('p-priority').value;
+      const cond      = document.getElementById('p-condition').value.trim();
+      const ambId     = document.getElementById('p-ambulance').value;
+      const hospId    = document.getElementById('p-hospital').value;
+
+      if (!name) { showAlert('alert-container', 'Patient name is required', 'error'); return; }
+
+      const data = await apiAddPatient({
+        name, age: age || null, gender, priority, condition_desc: cond,
+        ambulance_id: ambId || null, hospital_id: hospId || null
+      });
+
+      if (data.success) {
+        document.getElementById('tracking-result').classList.remove('hidden');
+        document.getElementById('tracking-code').textContent = data.tracking_code;
+        // Clear form
+        ['p-name','p-age','p-condition','p-ambulance'].forEach(id => document.getElementById(id).value = '');
+      } else {
+        showAlert('alert-container', data.message || 'Failed to add patient', 'error');
+      }
+    }
+
+    // ── GPS ────────────────────────────────────────────────────
+    function getDeviceLocation() {
+      if (!navigator.geolocation) {
+        showAlert('alert-container', 'Geolocation not supported by this browser', 'error'); return;
+      }
+      navigator.geolocation.getCurrentPosition(pos => {
+        const lat = pos.coords.latitude.toFixed(6);
+        const lng = pos.coords.longitude.toFixed(6);
+        document.getElementById('loc-lat').value    = lat;
+        document.getElementById('loc-lng').value    = lng;
+        document.getElementById('disp-lat').textContent = lat;
+        document.getElementById('disp-lng').textContent = lng;
+        document.getElementById('disp-acc').textContent = pos.coords.accuracy.toFixed(1) + 'm';
+        document.getElementById('disp-time').textContent = new Date().toLocaleTimeString();
+      }, err => {
+        showAlert('alert-container', 'GPS error: ' + err.message, 'error');
+      }, { enableHighAccuracy: true });
+    }
+
+    async function updateLocation() {
+      const pid   = document.getElementById('loc-patient-id').value;
+      const lat   = parseFloat(document.getElementById('loc-lat').value);
+      const lng   = parseFloat(document.getElementById('loc-lng').value);
+      const speed = document.getElementById('loc-speed').value;
+
+      if (!pid || isNaN(lat) || isNaN(lng)) {
+        showAlert('alert-container', 'Patient ID and valid coordinates required', 'error'); return;
+      }
+
+      const data = await apiUpdateLocation({ patient_id: pid, latitude: lat, longitude: lng, speed_kmh: speed || 0 });
+      showAlert('alert-container', data.success ? '📍 Location updated!' : data.message, data.success ? 'success' : 'error');
+    }
+
+    function toggleAutoUpdate() {
+      const btn = document.getElementById('auto-btn');
+      if (autoInterval) {
+        clearInterval(autoInterval);
+        autoInterval = null;
+        btn.textContent = '▶ Start Auto-Update';
+        btn.classList.remove('btn-danger');
+        btn.classList.add('btn-outline');
+      } else {
+        autoInterval = setInterval(() => {
+          getDeviceLocation();
+          setTimeout(updateLocation, 1500);
+        }, 10000);
+        btn.textContent = '⏹ Stop Auto-Update';
+        btn.classList.remove('btn-outline');
+        btn.classList.add('btn-danger');
+        showAlert('alert-container', '✅ Auto-update started (every 10s)', 'success');
+      }
+    }
+
+    // ── Upload Report ──────────────────────────────────────────
+    async function uploadReport() {
+      const pid  = document.getElementById('rpt-patient-id').value;
+      const file = document.getElementById('rpt-file').files[0];
+
+      if (!pid || !file) {
+        showAlert('alert-container', 'Patient ID and file are required', 'error'); return;
+      }
+
+      const formData = new FormData();
+      formData.append('patient_id', pid);
+      formData.append('report', file);
+
+      showAlert('alert-container', '⬆ Uploading…', 'info');
+      const data = await apiUploadReport(formData);
+      showAlert('alert-container', data.success ? '✅ Report uploaded to S3!' : data.message, data.success ? 'success' : 'error');
+      if (data.success) document.getElementById('rpt-file').value = '';
+    }
+
+    // ── My Patients ─────────────────────────────────────────────
+    async function loadMyPatients() {
+      const data = await apiGetPatients();
+      const el   = document.getElementById('my-patients-list');
+      if (!data || !data.success) { el.innerHTML = '<p class="text-muted text-sm">Could not load patients</p>'; return; }
+
+      if (data.patients.length === 0) { el.innerHTML = '<p class="text-muted text-sm">No patients found</p>'; return; }
+
+      el.innerHTML = data.patients.slice(0, 10).map(p => `
+        <div class="patient-mini">
+          <div class="flex items-center justify-between mb-4">
+            <strong>${p.name}</strong>
+            ${priorityBadge(p.priority)}
+          </div>
+          <div class="flex gap-4 text-sm text-muted">
+            <span>ID: <span class="text-mono">#${p.id}</span></span>
+            <span>${statusBadge(p.status)}</span>
+            <span>Code: <span class="text-mono" style="color:var(--accent)">${p.tracking_code}</span></span>
+          </div>
+        </div>
+      `).join('');
+    }
+  </script>
+</body>
+</html>

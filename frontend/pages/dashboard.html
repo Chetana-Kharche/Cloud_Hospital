@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin Dashboard — Emergency Patient Tracking</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <!-- NAVBAR -->
+  <nav class="navbar">
+    <div class="navbar-brand">
+      <div class="pulse-dot"></div>
+      Emergency Tracking
+    </div>
+    <div class="navbar-nav">
+      <a class="nav-link active" href="/pages/dashboard.html">Dashboard</a>
+      <a class="nav-link" href="/pages/map.html">Live Map</a>
+      <a class="nav-link" href="/pages/reports.html">Reports</a>
+      <button class="btn btn-outline btn-sm" onclick="apiLogout()">Logout</button>
+    </div>
+  </nav>
+
+  <!-- LAYOUT -->
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="sidebar-section">
+        <div class="sidebar-label">Menu</div>
+        <div class="sidebar-link active" onclick="showSection('patients')">🏥 All Patients</div>
+        <div class="sidebar-link" onclick="showSection('ambulances')">🚑 Ambulances</div>
+        <div class="sidebar-link" onclick="showSection('doctors')">👨‍⚕️ Doctors</div>
+        <div class="sidebar-link" onclick="showSection('alerts')">📢 Send Alert</div>
+      </div>
+      <div class="sidebar-section">
+        <div class="sidebar-label">Account</div>
+        <div class="sidebar-link" id="user-info" style="color:var(--text-muted); font-size:13px"></div>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <!-- STATS -->
+      <div class="stats-grid" id="statsGrid">
+        <div class="stat-card red">
+          <div class="stat-value" id="stat-critical">—</div>
+          <div class="stat-label">Critical Patients</div>
+        </div>
+        <div class="stat-card orange">
+          <div class="stat-value" id="stat-transit">—</div>
+          <div class="stat-label">In Transit</div>
+        </div>
+        <div class="stat-card blue">
+          <div class="stat-value" id="stat-total">—</div>
+          <div class="stat-label">Total Patients</div>
+        </div>
+        <div class="stat-card green">
+          <div class="stat-value" id="stat-stable">—</div>
+          <div class="stat-label">Stable / Admitted</div>
+        </div>
+      </div>
+
+      <!-- ALERT BOX -->
+      <div id="alert-container"></div>
+
+      <!-- PATIENTS SECTION -->
+      <section id="section-patients">
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">All Patients</span>
+            <button class="btn btn-primary btn-sm" onclick="loadPatients()">↻ Refresh</button>
+          </div>
+          <div class="table-wrapper">
+            <table>
+              <thead>
+                <tr>
+                  <th>ID</th><th>Name</th><th>Age</th><th>Priority</th>
+                  <th>Status</th><th>Ambulance</th><th>Doctor</th><th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="patient-table">
+                <tr><td colspan="8" style="text-align:center; color:var(--text-muted)">Loading patients…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- AMBULANCES SECTION -->
+      <section id="section-ambulances" class="hidden">
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">Ambulance Fleet</span>
+            <button class="btn btn-primary btn-sm" onclick="loadAmbulances()">↻ Refresh</button>
+          </div>
+          <div class="table-wrapper">
+            <table>
+              <thead>
+                <tr><th>ID</th><th>Vehicle No</th><th>Driver</th><th>Status</th><th>Location</th></tr>
+              </thead>
+              <tbody id="ambulance-table">
+                <tr><td colspan="5" style="text-align:center; color:var(--text-muted)">Loading…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- DOCTORS SECTION -->
+      <section id="section-doctors" class="hidden">
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">Doctors</span>
+            <button class="btn btn-primary btn-sm" onclick="loadDoctors()">↻ Refresh</button>
+          </div>
+          <div class="table-wrapper">
+            <table>
+              <thead>
+                <tr><th>Name</th><th>Specialization</th><th>Hospital</th><th>Availability</th><th>Action</th></tr>
+              </thead>
+              <tbody id="doctor-table">
+                <tr><td colspan="5" style="text-align:center; color:var(--text-muted)">Loading…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ALERTS SECTION -->
+      <section id="section-alerts" class="hidden">
+        <div class="card">
+          <div class="card-header"><span class="card-title">Send SMS Alert</span></div>
+          <div style="max-width:480px">
+            <div class="form-group">
+              <label class="form-label">Phone Number (E.164 e.g. +919876543210)</label>
+              <input type="tel" id="alert-phone" class="form-control" placeholder="+91XXXXXXXXXX" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Alert Type</label>
+              <select id="alert-type" class="form-control">
+                <option value="manual">Manual Message</option>
+                <option value="critical">Critical Patient Alert</option>
+                <option value="arrival">Patient Arrival Notice</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Message</label>
+              <textarea id="alert-msg" class="form-control" rows="4" placeholder="Type your alert message…"></textarea>
+            </div>
+            <button class="btn btn-danger" onclick="sendAlert()">📢 Send SMS Alert</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- UPDATE PATIENT MODAL -->
+  <div class="modal-overlay" id="updateModal">
+    <div class="modal">
+      <h3 class="modal-title">Update Patient</h3>
+      <input type="hidden" id="modal-patient-id" />
+
+      <div class="form-group">
+        <label class="form-label">Status</label>
+        <select id="modal-status" class="form-control">
+          <option value="">— Keep current —</option>
+          <option value="in_transit">In Transit</option>
+          <option value="admitted">Admitted</option>
+          <option value="stable">Stable</option>
+          <option value="discharged">Discharged</option>
+          <option value="deceased">Deceased</option>
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Assign Doctor</label>
+        <select id="modal-doctor" class="form-control"></select>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Assign Hospital</label>
+        <select id="modal-hospital" class="form-control"></select>
+      </div>
+
+      <div id="modal-alert"></div>
+
+      <div class="flex gap-2 mt-4">
+        <button class="btn btn-primary" onclick="submitUpdate()">Save Changes</button>
+        <button class="btn btn-outline" onclick="closeModal()">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/js/api.js"></script>
+  <script>
+    requireAdmin();
+
+    const user = getUser();
+    document.getElementById('user-info').textContent = '👤 ' + user.name;
+
+    let sections = ['patients', 'ambulances', 'doctors', 'alerts'];
+
+    function showSection(name) {
+      sections.forEach(s => {
+        document.getElementById('section-' + s).classList.toggle('hidden', s !== name);
+      });
+      document.querySelectorAll('.sidebar-link').forEach((el, i) => {
+        el.classList.toggle('active', sections[i] === name);
+      });
+      if (name === 'patients')   loadPatients();
+      if (name === 'ambulances') loadAmbulances();
+      if (name === 'doctors')    loadDoctors();
+    }
+
+    // ── Load Patients ──────────────────────────────────────────
+    async function loadPatients() {
+      const data = await apiGetPatients();
+      if (!data || !data.success) return;
+
+      const patients = data.patients;
+
+      // Update stats
+      document.getElementById('stat-total').textContent    = patients.length;
+      document.getElementById('stat-critical').textContent = patients.filter(p => p.priority === 'critical').length;
+      document.getElementById('stat-transit').textContent  = patients.filter(p => p.status === 'in_transit').length;
+      document.getElementById('stat-stable').textContent   = patients.filter(p => ['stable','admitted'].includes(p.status)).length;
+
+      const tbody = document.getElementById('patient-table');
+      if (patients.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--text-muted)">No patients found</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = patients.map(p => `
+        <tr>
+          <td class="text-mono">#${p.id}</td>
+          <td><strong>${p.name}</strong><br><small class="text-muted">${p.age ? p.age + 'y' : '—'} · ${p.gender || '—'}</small></td>
+          <td>${p.age || '—'}</td>
+          <td>${priorityBadge(p.priority)}</td>
+          <td>${statusBadge(p.status)}</td>
+          <td class="text-sm">${p.vehicle_no || '—'}</td>
+          <td class="text-sm">${p.doctor_name || '—'}</td>
+          <td>
+            <button class="btn btn-outline btn-sm" onclick="openUpdateModal(${p.id})">✏ Update</button>
+            <a href="/pages/map.html?patient=${p.id}" class="btn btn-outline btn-sm">🗺 Track</a>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    // ── Load Ambulances ─────────────────────────────────────────
+    async function loadAmbulances() {
+      const data = await apiGetAmbulances();
+      if (!data || !data.success) return;
+
+      const tbody = document.getElementById('ambulance-table');
+      tbody.innerHTML = data.ambulances.map(a => `
+        <tr>
+          <td class="text-mono">#${a.id}</td>
+          <td><strong>${a.vehicle_no}</strong></td>
+          <td>${a.driver_name}</td>
+          <td><span class="badge ${a.status === 'available' ? 'badge-low' : a.status === 'dispatched' ? 'badge-in_transit' : 'badge-medium'}">${a.status}</span></td>
+          <td class="text-mono text-sm">${a.current_lat ? a.current_lat.toFixed(4) + ', ' + a.current_lng.toFixed(4) : 'No data'}</td>
+        </tr>
+      `).join('');
+    }
+
+    // ── Load Doctors ────────────────────────────────────────────
+    async function loadDoctors() {
+      const data = await apiGetDoctors();
+      if (!data || !data.success) return;
+
+      const tbody = document.getElementById('doctor-table');
+      tbody.innerHTML = data.doctors.map(d => `
+        <tr>
+          <td><strong>${d.name}</strong></td>
+          <td>${d.specialization || '—'}</td>
+          <td>${d.hospital_name}</td>
+          <td>${d.available ? '<span class="badge badge-low">Available</span>' : '<span class="badge badge-high">Busy</span>'}</td>
+          <td>
+            <button class="btn btn-outline btn-sm" onclick="toggleDoctor(${d.id}, ${d.available})">
+              ${d.available ? 'Mark Busy' : 'Mark Available'}
+            </button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    async function toggleDoctor(id, current) {
+      const res = await apiFetch('/doctors/' + id + '/availability', {
+        method: 'PUT', body: JSON.stringify({ available: !current })
+      });
+      if (res.success) loadDoctors();
+    }
+
+    // ── Update Modal ────────────────────────────────────────────
+    async function openUpdateModal(patientId) {
+      document.getElementById('modal-patient-id').value = patientId;
+      document.getElementById('modal-status').value     = '';
+
+      // Load doctors & hospitals for dropdowns
+      const [dRes] = await Promise.all([apiGetDoctors('available=true')]);
+      const docSelect = document.getElementById('modal-doctor');
+      docSelect.innerHTML = '<option value="">— No change —</option>' +
+        (dRes.doctors || []).map(d => `<option value="${d.id}">${d.name} (${d.specialization})</option>`).join('');
+
+      document.getElementById('modal-hospital').innerHTML =
+        '<option value="">— No change —</option>' +
+        '<option value="1">City General Hospital</option>' +
+        '<option value="2">Apollo Hospital</option>';
+
+      document.getElementById('updateModal').classList.add('active');
+    }
+
+    function closeModal() {
+      document.getElementById('updateModal').classList.remove('active');
+    }
+
+    async function submitUpdate() {
+      const id       = document.getElementById('modal-patient-id').value;
+      const status   = document.getElementById('modal-status').value;
+      const doctorId = document.getElementById('modal-doctor').value;
+      const hospId   = document.getElementById('modal-hospital').value;
+
+      const payload = {};
+      if (status)   payload.status      = status;
+      if (doctorId) payload.doctor_id   = doctorId;
+      if (hospId)   payload.hospital_id = hospId;
+
+      const data = await apiUpdatePatientStatus(id, payload);
+      if (data.success) {
+        showAlert('modal-alert', 'Patient updated successfully!', 'success');
+        setTimeout(() => { closeModal(); loadPatients(); }, 1200);
+      } else {
+        showAlert('modal-alert', data.message || 'Update failed', 'error');
+      }
+    }
+
+    // ── Alert ───────────────────────────────────────────────────
+    async function sendAlert() {
+      const phone = document.getElementById('alert-phone').value.trim();
+      const type  = document.getElementById('alert-type').value;
+      const msg   = document.getElementById('alert-msg').value.trim();
+
+      if (!phone || !msg) {
+        showAlert('alert-container', 'Phone and message are required', 'error');
+        return;
+      }
+
+      const data = await apiFetch('/alerts/send', {
+        method: 'POST',
+        body:   JSON.stringify({ phone_number: phone, alert_type: type, message: msg })
+      });
+
+      showAlert('alert-container', data.success ? '✅ SMS sent successfully' : data.message, data.success ? 'success' : 'error');
+    }
+
+    // Initial load
+    loadPatients();
+
+    // Auto-refresh every 30 seconds
+    setInterval(loadPatients, 30000);
+  </script>
+</body>
+</html>

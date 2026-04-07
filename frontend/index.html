@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Login — Emergency Patient Tracking</title>
+  <link rel="stylesheet" href="./css/style.css" />
+  <style>
+    body { display: flex; align-items: center; justify-content: center; min-height: 100vh; }
+
+    .login-wrap {
+      width: 100%;
+      max-width: 440px;
+      padding: 0 24px;
+    }
+
+    .login-brand {
+      text-align: center;
+      margin-bottom: 40px;
+    }
+
+    .login-brand .icon {
+      font-size: 48px;
+      display: block;
+      margin-bottom: 12px;
+    }
+
+    .login-brand h1 {
+      font-size: 24px;
+      font-weight: 800;
+      margin-bottom: 6px;
+    }
+
+    .login-brand p {
+      color: var(--text-muted);
+      font-size: 14px;
+    }
+
+    .login-card {
+      background:    var(--bg2);
+      border:        1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding:       36px;
+    }
+
+    .login-card h2 {
+      font-size:     20px;
+      margin-bottom: 24px;
+    }
+
+    .demo-accounts {
+      background:    var(--bg3);
+      border:        1px solid var(--border2);
+      border-radius: var(--radius);
+      padding:       14px 16px;
+      margin-top:    20px;
+    }
+
+    .demo-accounts h4 {
+      font-size:     12px;
+      font-weight:   700;
+      color:         var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      margin-bottom: 10px;
+    }
+
+    .demo-row {
+      display:         flex;
+      justify-content: space-between;
+      font-size:       13px;
+      font-family:     var(--font-mono);
+      color:           var(--text-muted);
+      padding:         3px 0;
+    }
+
+    .demo-row span:first-child { color: var(--accent); }
+
+    .separator { height: 1px; background: var(--border); margin: 20px 0; }
+    .track-link { text-align: center; margin-top: 20px; font-size: 14px; color: var(--text-muted); }
+    .track-link a { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <div class="login-wrap">
+    <div class="login-brand">
+      <span class="icon">🚑</span>
+      <h1>Emergency Patient Tracking</h1>
+      <p>Real-time ambulance & patient management system</p>
+    </div>
+
+    <div class="login-card">
+      <h2>Sign In</h2>
+
+      <div id="alert-container"></div>
+
+      <div class="form-group">
+        <label class="form-label">Email Address</label>
+        <input type="email" id="email" class="form-control" placeholder="you@hospital.com" />
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Password</label>
+        <input type="password" id="password" class="form-control" placeholder="••••••••" />
+      </div>
+
+      <button class="btn btn-primary w-full" id="loginBtn" onclick="handleLogin()">
+        Sign In →
+      </button>
+
+      <div class="demo-accounts">
+        <h4>Demo Credentials</h4>
+        <div class="demo-row"><span>Admin</span><span>admin@hospital.com / password123</span></div>
+        <div class="demo-row"><span>Ambulance</span><span>raj@ambulance.com / password123</span></div>
+      </div>
+
+      <div class="separator"></div>
+
+      <div class="track-link">
+        Relative / Patient? <a href="/pages/public-track.html">Track your patient →</a>
+      </div>
+    </div>
+  </div>
+
+  <script src="./js/api.js"></script>
+  <script>
+    // If already logged in, redirect to dashboard
+    if (isLoggedIn()) {
+      const u = getUser();
+      window.location.href = u.role === 'admin' ? '/pages/dashboard.html' : '/pages/ambulance.html';
+    }
+
+    document.getElementById('password').addEventListener('keypress', e => {
+      if (e.key === 'Enter') handleLogin();
+    });
+
+    async function handleLogin() {
+      const email    = document.getElementById('email').value.trim();
+      const password = document.getElementById('password').value;
+      const btn      = document.getElementById('loginBtn');
+
+      if (!email || !password) {
+        showAlert('alert-container', 'Please enter email and password', 'error');
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = 'Signing in…';
+
+      try {
+        const data = await apiLogin(email, password);
+        if (data.success) {
+          showAlert('alert-container', 'Login successful! Redirecting…', 'success');
+          setTimeout(() => {
+            window.location.href = data.user.role === 'admin'
+              ? '/pages/dashboard.html'
+              : '/pages/ambulance.html';
+          }, 800);
+        } else {
+          showAlert('alert-container', data.message || 'Invalid credentials', 'error');
+          btn.disabled = false;
+          btn.textContent = 'Sign In →';
+        }
+      } catch (err) {
+        showAlert('alert-container', 'Connection error. Is the server running?', 'error');
+        btn.disabled = false;
+        btn.textContent = 'Sign In →';
+      }
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,23 @@
+# Environment variables — NEVER commit these
+backend/.env
+.env
+
+# Dependencies
+backend/node_modules/
+node_modules/
+
+# AWS keys
+*.pem
+*.key
+
+# Logs
+*.log
+logs/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Build artifacts
+dist/
+build/

@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Live Map — Emergency Patient Tracking</title>
+  <link rel="stylesheet" href="/css/style.css" />
+  <style>
+    .map-layout { display: grid; grid-template-columns: 320px 1fr; gap: 20px; height: calc(100vh - 64px - 48px); }
+    .map-panel  { background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow-y: auto; padding: 16px; }
+    #map        { height: 100%; border-radius: var(--radius-lg); }
+    .amb-card   { background: var(--bg3); border: 1px solid var(--border2); border-radius: var(--radius); padding: 12px 14px; margin-bottom: 10px; cursor: pointer; transition: border-color 0.2s; }
+    .amb-card:hover { border-color: var(--accent); }
+    .amb-card.selected { border-color: var(--accent); background: var(--accent-dim); }
+    .amb-vehicle { font-family: var(--font-mono); font-size: 13px; color: var(--accent); }
+    .amb-driver  { font-weight: 600; margin: 4px 0 2px; }
+    .amb-patient { font-size: 13px; color: var(--text-muted); }
+    .panel-title { font-family: var(--font-head); font-size: 15px; font-weight: 700; margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+    .live-badge  { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: var(--red); }
+    .live-dot    { width: 7px; height: 7px; border-radius: 50%; background: var(--red); animation: pulse 1.2s infinite; }
+    @media (max-width: 768px) { .map-layout { grid-template-columns: 1fr; height: auto; } #map { height: 60vw; min-height: 300px; } }
+  </style>
+</head>
+<body>
+  <nav class="navbar">
+    <div class="navbar-brand"><div class="pulse-dot"></div> Emergency Tracking</div>
+    <div class="navbar-nav">
+      <a class="nav-link" href="/pages/dashboard.html">Dashboard</a>
+      <a class="nav-link active" href="/pages/map.html">Live Map</a>
+      <a class="nav-link" href="/pages/reports.html">Reports</a>
+      <button class="btn btn-outline btn-sm" onclick="apiLogout()">Logout</button>
+    </div>
+  </nav>
+
+  <div style="padding: 20px 32px 0; display:flex; align-items:center; justify-content:space-between;">
+    <div>
+      <h2 style="font-family:var(--font-head); font-size:22px;">Live Ambulance Tracking</h2>
+      <p class="text-muted text-sm">Map updates every 10 seconds</p>
+    </div>
+    <div class="live-badge"><div class="live-dot"></div> LIVE</div>
+  </div>
+
+  <div style="padding: 20px 32px;">
+    <div class="map-layout">
+      <!-- Sidebar panel -->
+      <div class="map-panel">
+        <div class="panel-title">Active Ambulances</div>
+        <div id="amb-list"><p class="text-muted text-sm">Loading ambulances…</p></div>
+      </div>
+      <!-- Map -->
+      <div id="map"></div>
+    </div>
+  </div>
+
+  <script src="/js/api.js"></script>
+  <script>
+    requireAuth();
+
+    let map, markers = {}, infoWindows = {}, selectedAmbId = null;
+    const PUNE_CENTER = { lat: 18.5204, lng: 73.8567 };
+
+    // Read ?patient= from URL for direct patient tracking
+    const urlParams  = new URLSearchParams(window.location.search);
+    const focusPat   = urlParams.get('patient');
+
+    function initMap() {
+      map = new google.maps.Map(document.getElementById('map'), {
+        center:    PUNE_CENTER,
+        zoom:      13,
+        mapTypeId: 'roadmap',
+        styles: [
+          { elementType: 'geometry',           stylers: [{ color: '#1d2033' }] },
+          { elementType: 'labels.text.fill',   stylers: [{ color: '#8a94b5' }] },
+          { elementType: 'labels.text.stroke', stylers: [{ color: '#1d2033' }] },
+          { featureType: 'road',               elementType: 'geometry',      stylers: [{ color: '#2d3452' }] },
+          { featureType: 'road',               elementType: 'geometry.stroke', stylers: [{ color: '#212a3b' }] },
+          { featureType: 'water',              elementType: 'geometry',      stylers: [{ color: '#0f1523' }] },
+          { featureType: 'poi',                stylers: [{ visibility: 'off' }] }
+        ]
+      });
+      loadLiveData();
+      setInterval(loadLiveData, 10000);
+    }
+
+    async function loadLiveData() {
+      const data = await apiGetLiveAmbulances();
+      if (!data || !data.success) return;
+
+      const ambulances = data.ambulances;
+      renderList(ambulances);
+      updateMapMarkers(ambulances);
+
+      // If focused on a patient, center map on their ambulance
+      if (focusPat) {
+        const amb = ambulances.find(a => String(a.patient_id) === focusPat);
+        if (amb && amb.current_lat) {
+          map.setCenter({ lat: parseFloat(amb.current_lat), lng: parseFloat(amb.current_lng) });
+          map.setZoom(16);
+        }
+      }
+    }
+
+    function renderList(ambulances) {
+      const el = document.getElementById('amb-list');
+      if (ambulances.length === 0) {
+        el.innerHTML = '<p class="text-muted text-sm">No ambulances currently active</p>';
+        return;
+      }
+      el.innerHTML = ambulances.map(a => `
+        <div class="amb-card ${selectedAmbId === a.id ? 'selected' : ''}" onclick="focusAmbulance(${a.id}, ${a.current_lat}, ${a.current_lng})">
+          <div class="amb-vehicle">${a.vehicle_no}</div>
+          <div class="amb-driver">${a.driver_name}</div>
+          <div class="amb-patient">${a.patient_name
+            ? `🏥 ${a.patient_name} · ${priorityBadge(a.priority)}`
+            : 'No patient assigned'}</div>
+          <div style="margin-top:6px; font-size:12px; color:var(--text-dim); font-family:var(--font-mono)">
+            ${a.current_lat ? a.current_lat.toFixed(5) + ', ' + a.current_lng.toFixed(5) : 'No GPS data'}
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function updateMapMarkers(ambulances) {
+      // Remove stale markers
+      Object.keys(markers).forEach(id => {
+        if (!ambulances.find(a => a.id == id)) {
+          markers[id].setMap(null);
+          delete markers[id];
+        }
+      });
+
+      ambulances.forEach(a => {
+        if (!a.current_lat || !a.current_lng) return;
+        const pos  = { lat: parseFloat(a.current_lat), lng: parseFloat(a.current_lng) };
+        const color = a.priority === 'critical' ? '#ff3d3d' : a.priority === 'high' ? '#ff8c42' : '#00d4ff';
+
+        const svg = `
+          <svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+            <circle cx="20" cy="20" r="18" fill="${color}" opacity="0.2"/>
+            <circle cx="20" cy="20" r="12" fill="${color}"/>
+            <text x="20" y="25" text-anchor="middle" font-size="14">🚑</text>
+          </svg>`;
+
+        const icon = {
+          url:    'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(svg),
+          scaledSize: new google.maps.Size(40, 40),
+          anchor:     new google.maps.Point(20, 20)
+        };
+
+        if (markers[a.id]) {
+          markers[a.id].setPosition(pos);
+          markers[a.id].setIcon(icon);
+        } else {
+          markers[a.id] = new google.maps.Marker({ position: pos, map, icon, title: a.vehicle_no });
+          infoWindows[a.id] = new google.maps.InfoWindow();
+          markers[a.id].addListener('click', () => showInfo(a));
+        }
+      });
+    }
+
+    function showInfo(a) {
+      const content = `
+        <div style="font-family:'DM Sans',sans-serif; padding:4px; min-width:180px;">
+          <strong style="font-size:15px;">${a.vehicle_no}</strong><br>
+          <span style="color:#666">Driver: ${a.driver_name}</span><br>
+          ${a.patient_name ? `<strong>Patient:</strong> ${a.patient_name}<br>` : ''}
+          ${a.priority     ? `<strong>Priority:</strong> ${a.priority}<br>` : ''}
+        </div>`;
+      infoWindows[a.id].setContent(content);
+      infoWindows[a.id].open(map, markers[a.id]);
+    }
+
+    function focusAmbulance(id, lat, lng) {
+      selectedAmbId = id;
+      if (lat && lng) {
+        map.setCenter({ lat: parseFloat(lat), lng: parseFloat(lng) });
+        map.setZoom(16);
+        if (markers[id]) google.maps.event.trigger(markers[id], 'click');
+      }
+    }
+
+    // Load Google Maps — replace YOUR_API_KEY
+    const script   = document.createElement('script');
+    script.src     = `https://maps.googleapis.com/maps/api/js?key=YOUR_GOOGLE_MAPS_API_KEY&callback=initMap`;
+    script.async   = true;
+    script.defer   = true;
+    document.head.appendChild(script);
+  </script>
+</body>
+</html>

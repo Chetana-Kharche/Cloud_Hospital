@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Reports — Emergency Patient Tracking</title>
+  <link rel="stylesheet" href="/css/style.css" />
+  <style>
+    .report-card { background:var(--bg3); border:1px solid var(--border2); border-radius:var(--radius); padding:14px 16px; margin-bottom:10px; display:flex; align-items:center; justify-content:space-between; }
+    .report-icon { font-size:28px; margin-right:12px; }
+    .report-name { font-weight:600; font-size:14px; }
+    .report-meta { font-size:12px; color:var(--text-muted); margin-top:2px; }
+    .filter-bar  { display:flex; gap:12px; margin-bottom:20px; align-items:center; }
+    .filter-bar input { max-width:220px; }
+  </style>
+</head>
+<body>
+  <nav class="navbar">
+    <div class="navbar-brand"><div class="pulse-dot"></div> Emergency Tracking</div>
+    <div class="navbar-nav">
+      <a class="nav-link" href="/pages/dashboard.html">Dashboard</a>
+      <a class="nav-link" href="/pages/map.html">Live Map</a>
+      <a class="nav-link active" href="/pages/reports.html">Reports</a>
+      <button class="btn btn-outline btn-sm" onclick="apiLogout()">Logout</button>
+    </div>
+  </nav>
+
+  <div style="padding:28px 32px; max-width:900px; margin:0 auto;">
+    <h1 style="font-size:24px; margin-bottom:4px;">Patient Reports</h1>
+    <p class="text-muted text-sm mb-6">View uploaded documents and medical reports stored in AWS S3</p>
+
+    <div id="alert-container"></div>
+
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">Fetch Reports by Patient ID</span>
+      </div>
+      <div class="filter-bar">
+        <input type="number" id="search-pid" class="form-control" placeholder="Patient ID" />
+        <button class="btn btn-primary" onclick="loadReports()">Search</button>
+      </div>
+
+      <div id="report-list"><p class="text-muted text-sm">Enter a patient ID to view their reports.</p></div>
+    </div>
+  </div>
+
+  <script src="/js/api.js"></script>
+  <script>
+    requireAuth();
+
+    async function loadReports() {
+      const pid  = document.getElementById('search-pid').value.trim();
+      if (!pid)  { showAlert('alert-container', 'Enter a patient ID', 'error'); return; }
+
+      const data = await apiGetReports(pid);
+      const el   = document.getElementById('report-list');
+
+      if (!data || !data.success) { el.innerHTML = '<p class="text-muted">No reports found or error.</p>'; return; }
+      if (data.reports.length === 0) { el.innerHTML = '<p class="text-muted text-sm">No reports uploaded for this patient yet.</p>'; return; }
+
+      el.innerHTML = data.reports.map(r => {
+        const isPdf  = r.file_type && r.file_type.includes('pdf');
+        const icon   = isPdf ? '📄' : '🖼';
+        return `
+          <div class="report-card">
+            <div style="display:flex; align-items:center;">
+              <span class="report-icon">${icon}</span>
+              <div>
+                <div class="report-name">${r.file_name || 'Report'}</div>
+                <div class="report-meta">Uploaded: ${formatDate(r.uploaded_at)} · Patient #${r.patient_id}</div>
+              </div>
+            </div>
+            <a href="${r.file_url}" target="_blank" class="btn btn-outline btn-sm">⬇ View / Download</a>
+          </div>
+        `;
+      }).join('');
+    }
+
+    document.getElementById('search-pid').addEventListener('keypress', e => {
+      if (e.key === 'Enter') loadReports();
+    });
+  </script>
+</body>
+</html>
